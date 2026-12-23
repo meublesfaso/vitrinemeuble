@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // E-mail du premier administrateur (compte créé dans Firebase Authentication). Il crée son profil à la première connexion.
+    function boot() { return request.auth != null && request.auth.token.email == 'san.issouf1@gmail.com'; }
+    function me() { return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data; }
+    function active() { return request.auth != null && exists(/databases/$(database)/documents/staff/$(request.auth.uid)) && me().st == 'Actif'; }
+    function admin() { return active() && me().role == 'admin'; }
+    function right(r) { return admin() || (active() && me().rights.get(r, false) == true); }
+
+    match /staff/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || admin());
+      allow create: if admin() || (boot() && request.auth.uid == uid && request.resource.data.role == 'admin');
+      allow update, delete: if admin() && request.auth.uid != uid;
+    }
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if admin();
+    }
+    match /products/{id} {
+      allow read: if true;
+      allow create, update: if right('pe');
+      allow delete: if right('pd');
+    }
+    match /orders/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['name','phone','addr','zone','fee','items','total','st','at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 30
+        && request.resource.data.addr is string && request.resource.data.addr.size() <= 300
+        && request.resource.data.items is list && request.resource.data.items.size() <= 30
+        && request.resource.data.st == 'Nouvelle';
+      allow read, update: if right('oc');
+      allow delete: if admin();
+    }
+  }
+}
